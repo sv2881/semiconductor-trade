@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Who Depends on Whom? Semiconductor Imports in 12 Economies</title>
+<meta name="description" content="Explore importer-reported semiconductor trade across 12 selected economies, 2015–2024. Compare partner shares, HHI and concentration trends.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="title-row">
+    <div>
+      <h1>Who Depends on Whom?</h1>
+      <p class="subtitle">How concentrated are semiconductor imports? Partner shares of imports for 12 economies, 2015&ndash;2024</p>
+    </div>
+    <p class="byline">Siva Srinivas Venigalla &middot; Information Visualization &middot; Final Project</p>
+  </div>
+  <div class="notes" role="note">
+    <p><strong>Reporting basis:</strong> Values come from importers' own reports in UN Comtrade (annual, current US dollars).
+      Exporters' reports of the same flows often differ, and this dashboard does not mix the two.</p>
+    <p><strong>A trade partner is not where chips were made.</strong> Hubs such as Hong Kong SAR and Singapore may be transit or re-export points.
+      <span class="taiwan">*Taiwan is reported in Comtrade as &ldquo;Other Asia, nes.&rdquo;</span></p>
+  </div>
+  <div class="controls">
+    <div class="control">
+      <span class="label">Chip category</span>
+      <div class="segmented" id="product"></div>
+    </div>
+    <div class="control year-control">
+      <label class="label" for="year">Year <b id="year-label"></b></label>
+      <div class="year-row">
+        <button id="play" type="button" aria-label="Play years">&#9654;</button>
+        <input id="year" type="range" min="2015" max="2024" step="1">
+      </div>
+    </div>
+    <div class="control">
+      <span class="label">Heatmap shows</span>
+      <div class="segmented" id="measure"></div>
+    </div>
+    <div class="control">
+      <label class="label" for="sort">Sort economies by</label>
+      <select id="sort">
+        <option value="hhi">HHI (highest first)</option>
+        <option value="top3">Top-three partner share</option>
+        <option value="total">Total imports</option>
+        <option value="name">Name</option>
+      </select>
+    </div>
+    <div class="control">
+      <label class="label" for="economy">Selected economy</label>
+      <select id="economy"></select>
+    </div>
+    <button id="reset" type="button">Reset</button>
+  </div>
+</header>
+
+<main>
+  <section class="panel wide">
+    <h2>Who supplies each importer?</h2>
+    <p class="hint" id="matrix-order"></p>
+    <label class="toggle"><input type="checkbox" id="cell-values"> All cell values</label>
+    <div class="chart-scroll" tabindex="0" aria-label="Partner matrix and concentration measures">
+      <div id="heatmap"></div>
+      <div id="heatmap-legend"></div>
+    </div>
+    <div id="selection-summary" role="status" aria-live="polite"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Largest incoming links</h2>
+    <p class="insight" id="insight"></p>
+    <div class="chart-scroll" tabindex="0" aria-label="Selected economy trade network"><div id="network"></div></div>
+    <p class="hint" id="network-note"></p>
+  </section>
+
+  <section class="panel">
+    <h2>Concentration over time</h2>
+    <div class="trend-controls"><label for="trend-metric">Measure</label>
+      <select id="trend-metric"><option value="top3">Top-three share</option><option value="hhi">HHI</option></select>
+      <label class="toggle"><input type="checkbox" id="context"> Other economies</label></div>
+    <p class="hint" id="trend-description"></p>
+    <div class="chart-scroll" tabindex="0" aria-label="Concentration time series"><div id="trend"></div></div>
+  </section>
+</main>
+
+<footer>
+  <h3>Scope: 12 selected importing economies, not the whole world</h3>
+  <p>This is a purposive comparison of major semiconductor markets, production and assembly locations, and trading hubs across Asia, North America and Europe, not a statistical sample or a ranking of the world's largest importers. It includes China, Hong Kong SAR, Germany, India, Japan, Korea, Malaysia, Mexico, the Netherlands, Singapore, the USA and Viet Nam.</p>
+  <p>Germany and the Netherlands are separate reporters, not an EU aggregate. Other EU members and other importing economies are outside this comparison. Taiwan appears as a partner but is not one of the 12 importers. All available partner records are used for these reporters, including partners outside the matrix columns. The two products do not cover the entire semiconductor industry.</p>
+  <h3>Method</h3>
+  <ul>
+    <li>Products: HS 854231 (processors and controllers) and HS 854232 (memory chips). Flow: imports, all customs procedures, all transport modes.</li>
+    <li>Partner share = partner value &divide; the importer's World total for the same year and product. Every bilateral slice reconciles with its World total.</li>
+    <li>The top-three share excludes an economy's imports from itself (re-imports, shown hatched) and unspecified partner areas, but keeps them in the denominator.</li>
+    <li>HHI = &Sigma; (100 &times; partner value / identified foreign total)&sup2;, across every identified foreign partner, not just the displayed partners. Re-imports and unspecified areas are excluded and the remaining shares are renormalized to 100%. HHI ranges up to 10,000 for a single partner. Higher values indicate greater concentration. No merger-policy thresholds are applied to trade exposure.</li>
+    <li>HHI and top-three share have different denominators: HHI uses identified foreign imports, while top-three share uses World imports. The selected economy summary and tooltips report the share of World imports covered by HHI. Low coverage makes comparisons less complete.</li>
+    <li>Rows default to descending HHI for the selected year and product. Partner columns are ranked left to right by their combined nominal import value across the 12 reporters and all ten years, separately for each chip category. Their order stays fixed across years. &ldquo;All other&rdquo; covers partners outside the 12 columns and is never treated as a single partner in HHI.</li>
+    <li>Missing data is never treated as zero. The retrieved data has 238 of 240 expected economy-year-product slices. Both Viet Nam products are unavailable for 2024. A white cell indicates no returned bilateral record, not a verified zero. Hatching distinguishes unavailable years from own re-imports.</li>
+    <li>Values are nominal US dollars. Import concentration alone does not measure supply risk or dependence relative to domestic production.</li>
+  </ul>
+  <p><a href="concentration.csv" download>Download concentration data (CSV)</a></p>
+  <p class="sources">Sources: <a href="https://comtradeplus.un.org/">UN Comtrade Database</a> (public API, retrieved December 2026);
+    <a href="https://www.justice.gov/atr/herfindahl-hirschman-index">HHI definition</a> (adapted from market shares to partner shares);
+    <a href="https://uncomtrade.org/docs/bilateral-asymmetries/">UN Comtrade: bilateral asymmetries</a>;
+    <a href="https://uncomtrade.org/docs/taiwan-province-of-china-trade-data/">UN Comtrade: Taiwan, Province of China trade data</a>.</p>
+</footer>
+
+<div id="tooltip" role="tooltip"></div>
+<script src="d3.min.js"></script>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
