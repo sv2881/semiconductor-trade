@@ -6,6 +6,7 @@
 <title>Who Depends on Whom? Semiconductor Imports in 12 Economies</title>
 <meta name="description" content="Explore importer-reported semiconductor trade across 12 selected economies, 2015–2024. Compare partner shares, HHI and concentration trends.">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="ranks.css">
 </head>
 <body>
 <header>
@@ -68,6 +69,21 @@
       <div id="heatmap-legend"></div>
     </div>
     <div id="selection-summary" role="status" aria-live="polite"></div>
+    <details id="ranks">
+      <summary>Compare concentration ranks <span id="rank-preview"></span></summary>
+      <div class="rank-controls">
+        <label for="rank-reporter">Importer</label>
+        <select id="rank-reporter"></select>
+        <span id="rank-group"></span>
+      </div>
+      <div id="rank-result" aria-live="polite">
+        <table>
+          <thead><tr><th scope="col">Measure</th><th scope="col">Value</th><th scope="col">Rank</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div><strong id="rank-change"></strong><p id="rank-explanation"></p></div>
+      </div>
+    </details>
   </section>
 
   <section class="panel">
@@ -102,7 +118,8 @@
     <li>Missing data is never treated as zero. The retrieved data has 238 of 240 expected economy-year-product slices. Both Viet Nam products are unavailable for 2024. A white cell indicates no returned bilateral record, not a verified zero. Hatching distinguishes unavailable years from own re-imports.</li>
     <li>Values are nominal US dollars. Import concentration alone does not measure supply risk or dependence relative to domestic production.</li>
   </ul>
-  <p><a href="concentration.csv" download>Download concentration data (CSV)</a></p>
+  <p>Of 14,808 bilateral records, Comtrade flags 4,538 as aggregates. I retained them on the importer side and checked each partner sum against its World total. No exporter data fill gaps.</p>
+  <p><a href="concentration.csv" download>Download concentration data (CSV)</a> &nbsp; <a href="rank_comparisons.csv" download>Download rank comparisons by year and product (CSV)</a></p>
   <p class="sources">Sources: <a href="https://comtradeplus.un.org/">UN Comtrade Database</a> (public API, retrieved December 2026);
     <a href="https://www.justice.gov/atr/herfindahl-hirschman-index">HHI definition</a> (adapted from market shares to partner shares);
     <a href="https://uncomtrade.org/docs/bilateral-asymmetries/">UN Comtrade: bilateral asymmetries</a>;
@@ -112,6 +129,7 @@
 <div id="tooltip" role="tooltip"></div>
 <script src="d3.min.js"></script>
 <script src="data.js"></script>
+<script src="ranks.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

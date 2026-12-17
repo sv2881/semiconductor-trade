@@ -1,0 +1,18 @@
+#ranks { border-top:1px solid var(--line); margin-top:12px; padding-top:10px; font-size:14px; }
+#ranks summary { cursor:pointer; color:#135768; font-weight:700; }
+#rank-preview { font-weight:400; color:#364d58; padding-left:12px; }
+.rank-controls { display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin:12px 0; }
+#rank-group { color:#415966; }
+#rank-result { display:grid; gap:20px; grid-template-columns:minmax(300px, 44%) 1fr; align-items:center; }
+#rank-result table { border-collapse:collapse; font-variant-numeric:tabular-nums; }
+#rank-result td, #rank-result th { padding:5px 8px; border-bottom:1px solid #c7d6db; text-align:right; }
+#rank-result th:first-child { text-align:left; }
+#rank-result tbody th { font-weight:400; }
+#rank-result thead { background:#e8f2f4; }
+#rank-change { color:#135768; font-size:16px; }
+#rank-explanation { margin:5px 0; max-width:76ch; }
+@media (max-width:780px) {
+  #rank-result { grid-template-columns:1fr; gap:10px; }
+  #rank-preview { display:block; padding:5px 0; }
+  #rank-result td, #rank-result th { padding:5px 3px; }
+}

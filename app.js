@@ -40,9 +40,67 @@
     let x = event.clientX + 14, y = event.clientY + 14;
     if (x + box.width > window.innerWidth - 8) x = event.clientX - box.width - 14;
     if (y + box.height > window.innerHeight - 8) y = event.clientY - box.height - 14;
+    x = Math.max(6, Math.min(x, window.innerWidth - box.width - 6));
+    y = Math.max(6, Math.min(y, window.innerHeight - box.height - 6));
     tooltip.style("left", `${x}px`).style("top", `${y}px`);
   }
   const hideTip = () => tooltip.style("opacity", 0);
+
+  // Each composite chart has one tab stop. Use displayed order, including after a sort.
+  d3.selectAll("#heatmap, #network, #trend").each(function () {
+    d3.select(this.parentNode).attr("tabindex", -1).attr("role", "group");
+  });
+  function navigate(marks, columns, preferred, tip, pinnedWidth = 0, slots = null) {
+    const nodes = marks.nodes();
+    if (!nodes.length) return;
+    // Empty slots preserve year alignment when a trend has missing observations.
+    const positions = slots ? slots.map(d => nodes.find(n => n.__data__ === d)) : nodes;
+    const entry = nodes.includes(document.activeElement) ? document.activeElement
+      : nodes.find(n => preferred(n.__data__)) || nodes[0];
+    marks.attr("tabindex", function () { return this === entry ? 0 : -1; })
+      .on("focus", function (event, d) {
+        marks.attr("tabindex", -1);
+        this.setAttribute("tabindex", "0");
+        if (!this.matches(":focus-visible")) return;
+        stopPlay();
+        const scroller = this.closest(".chart-scroll");
+        const box = this.getBoundingClientRect(), frame = scroller.getBoundingClientRect();
+        if (box.left < frame.left + pinnedWidth + 3) scroller.scrollLeft += box.left - frame.left - pinnedWidth - 3;
+        else if (box.right > frame.right - 3) scroller.scrollLeft += box.right - frame.right + 3;
+        const b = this.getBoundingClientRect();
+        showTip({clientX: b.right, clientY: b.bottom}, tip(d));
+      })
+      .on("blur", hideTip)
+      .on("keydown", function (event) {
+        if (event.key === "Escape") { hideTip(); return; }
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          d3.select(this).dispatch("click");
+          return;
+        }
+        const i = positions.indexOf(this), start = i - i % columns;
+        const end = Math.min(start + columns, positions.length) - 1;
+        const row = positions.slice(start, end + 1).filter(Boolean);
+        const next = {
+          ArrowLeft: Math.max(start, i - 1), ArrowRight: Math.min(end, i + 1),
+          ArrowUp: i - columns, ArrowDown: i + columns,
+          Home: positions.indexOf(event.ctrlKey ? nodes[0] : row[0]),
+          End: positions.indexOf(event.ctrlKey ? nodes.at(-1) : row.at(-1))
+        }[event.key];
+        if (next === undefined) return;
+        event.preventDefault();
+        positions[next]?.focus();
+      });
+  }
+
+  // WCAG relative luminance. Choose black or white by the larger contrast ratio.
+  function textFill(background) {
+    const {r, g, b} = d3.rgb(background);
+    const linear = v => v <= 10 ? v / 3294.6 : ((v / 255 + 0.055) / 1.055) ** 2.4;
+    const l = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    return (l + 0.05) / 0.05 >= 1.05 / (l + 0.05) ? "#000" : "#fff";
+  }
+  const motion = ms => window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : ms;
 
   // ---------- Controls ----------
   function segmented(id, options, key) {
@@ -112,7 +170,7 @@
   // ---------- View 1: heatmap with aligned bars ----------
   function renderHeatmap() {
     const container = d3.select("#heatmap");
-    const width = Math.max(1220, container.node().clientWidth);
+    const width = container.node().clientWidth;
     const cols = D[document.querySelector("#column-order").value][state.product];
     const columns = [...cols.map((pid) => ({ pid, label: P[pid].short })), { pid: "other", label: "All other" }];
     const scales = productScales(state.product);
@@ -139,7 +197,13 @@
     const xCol = (i) => i * cellW + (i === columns.length - 1 ? otherGap : 0);
     const y = d3.scaleBand(rows.map((r) => r.reporter), [0, rows.length * rowH]).paddingInner(0.08);
 
-    const svg = container.selectAll("svg").data([0]).join("svg").attr("width", width).attr("height", height);
+    const svg = container.selectAll("svg.matrix").data([0]).join("svg").attr("class", "matrix")
+      .attr("width", width).attr("height", height);
+    const scroll = container.node().parentNode;
+    d3.select(scroll.parentNode).selectAll("p.matrix-help").data([0]).join(
+      enter => enter.insert("p", () => scroll).attr("class", "hint matrix-help").attr("id", "matrix-help")
+    ).text((width > scroll.clientWidth ? "Scroll sideways for more partners and the three measures. " : "") +
+      "Use arrow keys to explore cells and Enter to select an importer.");
     let defs = svg.select("defs");
     if (defs.empty()) {
       defs = svg.append("defs");
@@ -149,8 +213,10 @@
         p.append("rect").attr("width", 6).attr("height", 6).attr("fill", bg);
         p.append("line").attr("x1", 0).attr("y1", 0).attr("x2", 0).attr("y2", 6).attr("stroke", stroke).attr("stroke-width", 2);
       };
-      hatch("hatch-self", "#b5bcc4", "#f4f6f8");
-      hatch("hatch-missing", "#d6dade", "#ffffff");
+      hatch("hatch-self", "#778796", "#e7edf2");
+      hatch("hatch-missing", "#a6afb7", "#ffffff");
+      defs.select("#hatch-missing").append("line")
+        .attr("x2", 6).attr("stroke", "#a6afb7").attr("stroke-width", 2);
     }
     const g = svg.selectAll("g.root").data([0]).join("g").attr("class", "root").attr("transform", `translate(${m.left},${m.top})`);
 
@@ -160,12 +226,15 @@
       .attr("transform", (d, i) => `translate(${xCol(i) + cellW / 2},-8) rotate(-35)`)
       .text((d) => d.label);
 
-    // Row labels
-    g.selectAll("text.row-label").data(rows, (d) => d.reporter).join("text")
+    // A separate sticky SVG keeps names aligned during horizontal scrolling.
+    const names = container.selectAll("svg.row-names").data([0]).join("svg")
+      .attr("class", "row-names").attr("width", m.left - 3).attr("height", height)
+      .selectAll("g").data([0]).join("g").attr("transform", `translate(${m.left},${m.top})`);
+    names.selectAll("text.row-label").data(rows, (d) => d.reporter).join("text")
       .attr("class", (d) => `row-label${d.reporter === state.economy ? " selected" : ""}`)
       .attr("x", -10).attr("text-anchor", "end").attr("dy", "0.35em")
       .on("click", (_, d) => { state.economy = d.reporter; state.partner = null; render(); })
-      .transition().duration(500)
+      .transition().duration(motion(500))
       .attr("y", (d) => y(d.reporter) + y.bandwidth() / 2)
       .text((d) => shortName(d.reporter));
 
@@ -205,19 +274,22 @@
       if (state.measure === "share") return fmtPct(d.share);
       return d.value > 0 && d.value < 5e7 ? "<0.1" : (d.value / 1e9).toFixed(1);
     };
-    const textFill = (d) => {
-      if (d.kind === "flow") { const c = d3.hsl(fill(d)); return c.l < 0.55 ? "#fff" : "#1f2933"; }
-      return "#7b8794";
-    };
     const key = (d) => `${d.row.reporter}|${d.col.pid}`;
-
-    g.selectAll("rect.cell").data(cells, key).join("rect")
-      .attr("class", "cell")
-      .attr("tabindex", 0).attr("role", "button")
-      .attr("aria-label", (d) => `${shortName(d.row.reporter)}, ${d.col.label}: ${d.share == null ? "unavailable" : fmtPct(d.share) + ", " + fmtUsd(d.value)}. Select economy.`)
-      .on("focus", function (event, d) { const b = this.getBoundingClientRect(); showTip({clientX:b.x,clientY:b.y}, cellTip(d)); })
-      .on("blur", hideTip)
-      .on("keydown", (event, d) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); state.economy = d.row.reporter; state.partner = d.col.pid === "other" ? null : d.col.pid; render(); } })
+    const describe = d => {
+      if (d.kind === "missing") return "Year unavailable";
+      if (d.kind === "none") return "No returned flow";
+      return (d.kind === "self" ? "Own re-imports, excluded from concentration measures. " : "") +
+        `${fmtPct(d.share)}, ${fmtUsd(d.value)}`;
+    };
+    const grid = g.selectAll("g.cell-grid").data([0]).join("g").attr("class", "cell-grid")
+      .attr("role", "grid").attr("aria-label", `${productName(state.product)}, ${state.year}, importers by partner`)
+      .attr("aria-describedby", "matrix-help");
+    const rowGroups = grid.selectAll("g").data(rows, d => d.reporter).join("g")
+      .attr("role", "row").attr("aria-label", d => shortName(d.reporter));
+    rowGroups.selectAll("rect.cell").data((_, i) => cells.slice(i * columns.length, (i + 1) * columns.length), key).join("rect")
+      .attr("class", "cell").attr("role", "gridcell")
+      .attr("aria-selected", d => d.row.reporter === state.economy)
+      .attr("aria-label", d => `${shortName(d.row.reporter)}, ${d.col.label}, ${state.year}: ${describe(d)}. Select economy.`)
       .attr("x", (d) => xCol(d.i) + 1).attr("width", cellW - 2).attr("height", y.bandwidth())
       .on("mousemove", (event, d) => showTip(event, cellTip(d)))
       .on("mouseleave", hideTip)
@@ -226,22 +298,24 @@
         state.partner = d.col.pid === "other" ? null : d.col.pid;
         render();
       })
-      .transition().duration(500)
-      .attr("y", (d) => y(d.row.reporter))
-      .attr("fill", fill);
+      .attr("fill", fill)
+      .transition().duration(motion(500))
+      .attr("y", (d) => y(d.row.reporter));
+    navigate(grid.selectAll("rect.cell"), columns.length,
+      d => d.row.reporter === state.economy && d.i === Math.max(0, cols.indexOf(state.partner)), cellTip, m.left);
 
     g.selectAll("text.cell-text").data(cells, key).join("text")
       .attr("class", "cell-text").attr("text-anchor", "middle").attr("dy", "0.35em")
       .attr("x", (d) => xCol(d.i) + cellW / 2)
-      .text(label).style("fill", (d) => d.kind === "flow" ? textFill(d) : "#354455")
-      .transition().duration(500)
+      .text(label).style("fill", (d) => d.kind === "flow" ? textFill(fill(d)) : "#354455")
+      .transition().duration(motion(500))
       .attr("y", (d) => y(d.row.reporter) + y.bandwidth() / 2);
 
     // Highlight selected row and partner column
     const selRow = rows.find((r) => r.reporter === state.economy);
     g.selectAll("rect.row-highlight").data(selRow ? [selRow] : []).join("rect")
       .attr("class", "row-highlight").attr("x", -2).attr("width", gridW + 4).attr("height", y.bandwidth() + 2)
-      .transition().duration(500).attr("y", (d) => y(d.reporter) - 1);
+      .transition().duration(motion(500)).attr("y", (d) => y(d.reporter) - 1);
     const colIndex = columns.findIndex((c) => c.pid === state.partner);
     g.selectAll("rect.col-highlight").data(colIndex >= 0 ? [colIndex] : []).join("rect")
       .attr("class", "col-highlight").attr("x", (i) => xCol(i)).attr("y", -2)
@@ -268,12 +342,12 @@
         .on("mousemove", (event, d) => showTip(event, rowTip(d.r)))
         .on("mouseleave", hideTip)
         .on("click", (_, d) => { state.economy = d.r.reporter; state.partner = null; render(); })
-        .transition().duration(500)
+        .transition().duration(motion(500))
         .attr("y", (d) => y(d.r.reporter) + y.bandwidth() * 0.19)
         .attr("width", (d) => (d.v == null ? 0 : b.scale(d.v)));
       bg.selectAll("text.bar-label").data(data, (d) => d.r.reporter).join("text").attr("class", "bar-label").attr("dy", "0.35em")
         .text((d) => (d.v == null ? "no data" : b.fmt(d.v)))
-        .transition().duration(500)
+        .transition().duration(motion(500))
         .attr("x", (d) => (d.v == null ? 4 : b.scale(d.v) + 4))
         .attr("y", (d) => y(d.r.reporter) + y.bandwidth() / 2);
     });
@@ -303,8 +377,11 @@
 
   function renderLegend(color) {
     const container = d3.select("#heatmap-legend");
-    const w = 260, h = 44;
-    const svg = container.selectAll("svg").data([0]).join("svg").attr("width", 1050).attr("height", h + 12);
+    const width = container.node().clientWidth;
+    const compact = width < 940, narrow = width < 480;
+    const w = Math.min(260, width - 30);
+    const svg = container.selectAll("svg").data([0]).join("svg").attr("width", width)
+      .attr("height", narrow ? 122 : compact ? 80 : 56);
     const domain = color.domain();
     const gradId = "legend-grad";
     let grad = svg.select(`#${gradId}`);
@@ -312,9 +389,9 @@
     grad.selectAll("stop").data(d3.range(0, 1.01, 0.1)).join("stop")
       .attr("offset", (t) => `${t * 100}%`)
       .attr("stop-color", (t) => color(state.measure === "share" ? domain[0] + t * (domain[1] - domain[0]) : (t * Math.sqrt(domain[1])) ** 2));
-    const lg = svg.selectAll("g.lg").data([0]).join("g").attr("class", "lg").attr("transform", "translate(112,6)");
+    const lg = svg.selectAll("g.lg").data([0]).join("g").attr("class", "lg").attr("transform", compact ? "translate(12,6)" : "translate(112,6)");
     lg.selectAll("text.lt").data([0]).join("text").attr("class", "lt bar-title").attr("y", 9)
-      .text(state.measure === "share" ? "Partner share of the importer's total (%)" : "Import value from partner (US$ bn, square-root scale)");
+      .text(state.measure === "share" ? "Partner share of the importer's total (%)" : "Partner value (US$ bn, square-root scale)");
     lg.selectAll("rect.ramp").data([0]).join("rect").attr("class", "ramp").attr("y", 14).attr("width", w).attr("height", 10).attr("fill", `url(#${gradId})`);
     const axisScale = state.measure === "share"
       ? d3.scaleLinear(domain, [0, w])
@@ -327,7 +404,8 @@
       { fill: "url(#hatch-self)", label: "own re-imports" },
       { fill: "url(#hatch-missing)", label: "year unavailable" },
     ];
-    const kg = lg.selectAll("g.key").data(keys).join("g").attr("class", "key").attr("transform", (d, i) => `translate(${w + 40 + i * 172},14)`);
+    const kg = lg.selectAll("g.key").data(keys).join("g").attr("class", "key").attr("transform", (d, i) =>
+      narrow ? `translate(0,${50 + i * 21})` : compact ? `translate(${i * 145},50)` : `translate(${w + 40 + i * 172},14)`);
     kg.selectAll("rect").data((d) => [d]).join("rect").attr("width", 18).attr("height", 12).attr("stroke", "#c3cad1").attr("fill", (d) => d.fill);
     kg.selectAll("text").data((d) => [d]).join("text").attr("class", "bar-label").attr("x", 24).attr("y", 10).text((d) => d.label);
   }
@@ -335,7 +413,8 @@
   // ---------- View 2: selected-economy network ----------
   function renderNetwork() {
     const container = d3.select("#network");
-    const width = Math.max(540, container.node().clientWidth);
+    const width = container.node().clientWidth;
+    const compact = width < 500;
     const height = 330;
     const s = slice(state.economy, state.year, state.product);
     const name = shortName(state.economy);
@@ -365,7 +444,8 @@
       `<b>${fmtPct(s.top3)}</b> came from three partners: ${top3.join(", ")}.` +
       (selfShare >= 0.5 ? ` A further ${fmtPct(selfShare)} were re-imports from ${name} itself.` : ""));
 
-    const m = { left: 150, right: 120, top: 26, bottom: 36 };
+    const tw = compact ? Math.max(76, name.length * 7 + 12) : Math.max(110, name.length * 9 + 24);
+    const m = { left: compact ? 126 : 150, right: compact ? tw / 2 + 24 : 120, top: 26, bottom: 36 };
     const tx = width - m.right, ty = (height - m.bottom + m.top) / 2;
     const sx = m.left;
     const step = (height - m.top - m.bottom) / Math.max(nodes.length, 1);
@@ -376,7 +456,7 @@
     const stack = d3.sum(nodes, (d) => d.w + 8) - 8;
     let cursor = ty - stack / 2;
     nodes.forEach((d) => { d.endY = cursor + d.w / 2; cursor += d.w + 8; });
-    const boxLeft = tx + 20 - Math.max(110, name.length * 9 + 24) / 2;
+    const boxLeft = tx + 20 - tw / 2;
     const arrowLen = (d) => Math.max(9, d.w * 0.6);
     const endX = (d) => boxLeft - arrowGap - arrowLen(d);
 
@@ -395,13 +475,13 @@
       .on("mousemove", (event, d) => showTip(event, netTip(d, s)))
       .on("mouseleave", hideTip)
       .on("click", (_, d) => { state.partner = state.partner === d.pid ? null : d.pid; render(); })
-      .transition().duration(500)
+      .transition().duration(motion(500))
       .attr("d", linkPath).attr("stroke-width", (d) => d.w);
     g.selectAll("path.arrow").data(nodes, (d) => d.pid).join("path")
       .attr("class", "arrow")
       .attr("fill", (d) => (d.pid === state.partner ? "#d9730d" : "#6b7c8c"))
       .attr("fill-opacity", (d) => (d.pid === state.partner ? 0.95 : 0.7))
-      .transition().duration(500)
+      .transition().duration(motion(500))
       .attr("d", arrowPath);
 
     const nodeG = g.selectAll("g.node").data(nodes, (d) => d.pid).join((enter) => {
@@ -412,10 +492,14 @@
       e.append("text").attr("class", "hub-tag").attr("x", -14).attr("text-anchor", "end").attr("dy", "-1.5em");
       return e;
     });
-    nodeG.on("mousemove", (event, d) => showTip(event, netTip(d, s)))
+    nodeG.attr("role", "button")
+      .attr("aria-pressed", d => d.pid === state.partner)
+      .attr("aria-label", d => `${P[d.pid].short}${d.kind === "self" ? " re-imports" : ""} to ${name}, ${state.year}, ${fmtPct(d.share)}, ${fmtUsd(d.value)}. Toggle partner highlight.`)
+      .on("mousemove", (event, d) => showTip(event, netTip(d, s)))
       .on("mouseleave", hideTip)
       .on("click", (_, d) => { state.partner = state.partner === d.pid ? null : d.pid; render(); });
-    nodeG.transition().duration(500).attr("transform", (d) => `translate(${d.x},${d.y})`);
+    navigate(nodeG, 1, d => d.pid === state.partner, d => netTip(d, s));
+    nodeG.transition().duration(motion(500)).attr("transform", (d) => `translate(${d.x},${d.y})`);
     nodeG.select("circle").attr("fill", (d) => (d.pid === state.partner ? "#d9730d" : d.kind === "self" ? "#fff" : "#52606d"))
       .attr("stroke", "#52606d").attr("stroke-dasharray", (d) => (d.kind === "self" ? "2 2" : null));
     nodeG.select(".node-label").text((d) => (d.kind === "self" ? `${name} (re-imports)` : P[d.pid].short));
@@ -431,13 +515,12 @@
     }).attr("transform", `translate(${tx + 20},${ty})`);
     target.select(".target-label").text(name);
     target.select(".bar-label").text(fmtUsd(s.total));
-    const tw = Math.max(110, name.length * 9 + 24);
     const th = Math.max(56, stack + 16);
     target.select("rect").attr("x", -tw / 2).attr("y", -th / 2 + 4).attr("width", tw).attr("height", th)
       .attr("fill", "#fff8ec").attr("stroke", "#d9730d");
 
     g.selectAll("text.rest").remove();
-    d3.select("#network-note").text(`Arrow width: share of ${name}'s World imports. ${restCount} other partner areas not drawn account for ${fmtPct(Math.max(0, 100 - shownShare))}.`);
+    d3.select("#network-note").text(`Arrow width: share of ${name}'s World imports. ${restCount} other partner areas not drawn account for ${fmtPct(Math.max(0, 100 - shownShare))}. Use up/down to explore and Enter to highlight a partner.`);
   }
 
   function netTip(d, s) {
@@ -452,9 +535,12 @@
   // ---------- View 3: concentration trend ----------
   function renderTrend() {
     const container = d3.select("#trend");
-    const width = Math.max(620, container.node().clientWidth);
+    const width = container.node().clientWidth;
     const height = 410;
-    const m = { top: 28, right: 164, bottom: 38, left: 56 };
+    const compact = width < 540;
+    const m = { top: 28, right: compact ? 111 : 164, bottom: 38, left: compact ? 48 : 56 };
+    const ticks = width - m.left - m.right < 335
+      ? YEARS.filter((_, i) => i % 3 === 0 || i === YEARS.length - 1) : YEARS;
     const isHhi = state.trendMetric === "hhi";
     const format = isHhi ? fmtHhi : fmtPct;
     const x = d3.scaleLinear([YEARS[0], YEARS[YEARS.length - 1]], [m.left, width - m.right]);
@@ -462,7 +548,7 @@
     const svg = container.selectAll("svg").data([0]).join("svg").attr("width", width).attr("height", height);
 
     svg.selectAll("g.x").data([0]).join("g").attr("class", "x axis").attr("transform", `translate(0,${height - m.bottom})`)
-      .call(d3.axisBottom(x).tickValues(YEARS).tickFormat(d3.format("d")).tickSizeOuter(0));
+      .call(d3.axisBottom(x).tickValues(ticks).tickFormat(d3.format("d")).tickSizeOuter(0));
     svg.selectAll("g.y").data([0]).join("g").attr("class", "y axis").attr("transform", `translate(${m.left},0)`)
       .call(d3.axisLeft(y).ticks(5).tickFormat(format).tickSize(-(width - m.left - m.right)))
       .call((a) => a.selectAll(".tick line").attr("stroke", "#eef1f4"))
@@ -482,11 +568,11 @@
       .on("mousemove", (event, d) => showTip(event, `<b>${shortName(d[0].reporter)}</b>, ${PRODUCT_STYLE[state.product].short.toLowerCase()}<br>Click to select this economy`))
       .on("mouseleave", hideTip)
       .on("click", (_, d) => { state.economy = d[0].reporter; state.partner = null; render(); })
-      .transition().duration(500).attr("d", line);
+      .transition().duration(motion(500)).attr("d", line);
 
     svg.selectAll("line.year-rule").data([state.year]).join("line").attr("class", "year-rule")
       .attr("y1", m.top).attr("y2", height - m.bottom)
-      .transition().duration(300).attr("x1", (d) => x(d)).attr("x2", (d) => x(d));
+      .transition().duration(motion(300)).attr("x1", (d) => x(d)).attr("x2", (d) => x(d));
 
     const main = PRODUCTS.map((p) => series(state.economy, p.code));
     const mg = svg.selectAll("g.main").data(main, (d) => d[0].product).join("g").attr("class", "main");
@@ -496,18 +582,27 @@
       .attr("stroke-dasharray", (d) => PRODUCT_STYLE[d[0].product].dash)
       .attr("stroke-width", (d) => (d[0].product === state.product ? 3.2 : 2))
       .attr("opacity", (d) => (d[0].product === state.product ? 1 : 0.75))
-      .transition().duration(500).attr("d", line);
+      .transition().duration(motion(500)).attr("d", line);
+    const pointTip = d =>
+      `<b>${shortName(d.reporter)}</b>, ${d.year}, ${productName(d.product)}<br>Top-three share: ${fmtPct(d.s.top3)}<br>HHI: ${fmtHhi(d.s.hhi)}<br>HHI coverage: ${fmtPct(d.s.foreignCoverage)}<br>` +
+      `${d.s.top3Partners.map((p) => P[p].short).join(", ")}<br>Total imports: ${fmtBillions(d.s.total)}`;
     mg.selectAll("circle").data((d) => d.filter((p) => p.v != null), (d) => d.year).join("circle")
       .attr("r", (d) => (d.year === state.year ? 5.5 : 3.2))
       .attr("fill", (d) => (d.year === state.year ? PRODUCT_STYLE[d.product].color : "#fff"))
       .attr("stroke", (d) => PRODUCT_STYLE[d.product].color).attr("stroke-width", 2)
       .style("cursor", "pointer")
-      .on("mousemove", (event, d) => showTip(event,
-        `<b>${shortName(d.reporter)}</b>, ${d.year}, ${productName(d.product)}<br>Top-three share: ${fmtPct(d.s.top3)}<br>HHI: ${fmtHhi(d.s.hhi)}<br>HHI coverage: ${fmtPct(d.s.foreignCoverage)}<br>` +
-        `${d.s.top3Partners.map((p) => P[p].short).join(", ")}<br>Total imports: ${fmtBillions(d.s.total)}`))
+      .attr("role", "button").attr("aria-pressed", d => d.year === state.year && d.product === state.product)
+      .attr("aria-label", d => `${shortName(d.reporter)}, ${productName(d.product)}, ${d.year}. Top three ${fmtPct(d.s.top3)}, HHI ${fmtHhi(d.s.hhi)}, coverage ${fmtPct(d.s.foreignCoverage)}. Select product and year.`)
+      .on("mousemove", (event, d) => showTip(event, pointTip(d)))
       .on("mouseleave", hideTip)
       .on("click", (_, d) => { stopPlay(); state.year = d.year; state.product = d.product; render(); })
-      .transition().duration(500).attr("cx", (d) => x(d.year)).attr("cy", (d) => y(d.v));
+      .transition().duration(motion(500)).attr("cx", (d) => x(d.year)).attr("cy", (d) => y(d.v));
+
+    const points = svg.selectAll("g.main circle");
+    const slots = main.flat();
+    const selected = slots.filter(d => d.v != null && d.product === state.product);
+    const nearest = d3.least(selected, d => Math.abs(d.year - state.year));
+    navigate(points, YEARS.length, d => d === nearest, pointTip, 0, slots);
 
     // End labels share one ordered column; leaders preserve the true endpoint.
     const ends = [...main, ...context].map((sr) => {
@@ -521,7 +616,7 @@
       lastEnd.ly = Math.min(lastEnd.ly, height - m.bottom - (lastEnd.main ? 18 : 2));
       for (let i = ends.length - 2; i >= 0; i--) ends[i].ly = Math.min(ends[i].ly, ends[i + 1].ly - (ends[i].main ? 34 : 20));
     }
-    const labelX = width - m.right + 18;
+    const labelX = width - m.right + (compact ? 10 : 18);
     svg.selectAll("path.label-leader").data(ends, (d) => `${d.reporter}|${d.product}`).join("path")
       .attr("class", "label-leader").attr("fill", "none").attr("stroke", (d) => d.main ? PRODUCT_STYLE[d.product].color : "#a4adb5")
       .attr("d", (d) => `M${x(d.year)},${y(d.v)}L${labelX - 5},${d.ly - 4}`);
@@ -531,7 +626,17 @@
       e.append("text").attr("class", "val").attr("font-size", 12).attr("dy", "1.2em");
       return e;
     }).attr("transform", (d) => `translate(${labelX},${d.ly})`)
-      .on("click", (_, d) => { state.economy = d.reporter; render(); })
+      .attr("role", d => d.main ? null : "button")
+      .attr("tabindex", d => d.main ? null : 0)
+      .attr("aria-label", d => d.main ? null : `Select ${shortName(d.reporter)}, ${d.year}, ${format(d.v)}`)
+      .on("keydown", function (event) {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          d3.select(this).dispatch("click");
+          svg.node().querySelector('g.main circle[tabindex="0"]')?.focus();
+        }
+      })
+      .on("click", (_, d) => { state.economy = d.reporter; state.partner = null; render(); })
       .call((e) => e.select(".name").style("fill", (d) => d.main ? PRODUCT_STYLE[d.product].color : "#66727c")
         .attr("font-weight", (d) => d.main ? 700 : 400)
         .text((d) => d.main ? PRODUCT_STYLE[d.product].short : `${shortName(d.reporter)}${d.year !== 2024 ? ` (${d.year})` : ""}`))
@@ -539,7 +644,8 @@
 
     svg.selectAll("text.trend-title").data([0]).join("text").attr("class", "trend-title bar-title")
       .attr("x", m.left).attr("y", m.top - 4)
-      .text(`${shortName(state.economy)} · ${isHhi ? "HHI of identified foreign imports" : "Top-three share of World imports"}`);
+      .text(`${shortName(state.economy)} · ${compact ? (isHhi ? "HHI" : "Top-three share") :
+        (isHhi ? "HHI of identified foreign imports" : "Top-three share of World imports")}`);
 
     svg.selectAll("rect.click-catcher").data([0]).join("rect").attr("class", "click-catcher")
       .attr("x", m.left).attr("y", height - m.bottom).attr("width", width - m.left - m.right).attr("height", m.bottom)
@@ -568,7 +674,7 @@
     d3.select("#selection-summary").text(available(selected)
       ? `${shortName(state.economy)}, ${state.year}: ${fmtBillions(selected.total)} · Top-three share ${fmtPct(selected.top3)} · HHI ${fmtHhi(selected.hhi)} · HHI covers ${fmtPct(selected.foreignCoverage)} of World imports (${selected.foreignCount} foreign partners).`
       : `${shortName(state.economy)}, ${state.year}: data unavailable. Concentration measures are not zero.`);
-    d3.select("#trend-description").text(`${shortName(state.economy)}: solid teal = processors; dashed magenta = memory. ${d3.select("#context").property("checked") ? `Grey, directly labeled lines = other economies, ${PRODUCT_STYLE[state.product].short.toLowerCase()} only. ` : ""}${state.trendMetric === "hhi" ? "HHI axis: 0–10,000, starting at zero. Identified foreign partners only." : "Top-three share axis: 0–100%, starting at zero. Denominator: World imports."}`);
+    d3.select("#trend-description").text(`${shortName(state.economy)}: solid teal = processors; dashed magenta = memory. ${d3.select("#context").property("checked") ? `Grey, directly labeled lines = other economies, ${PRODUCT_STYLE[state.product].short.toLowerCase()} only. ` : ""}${state.trendMetric === "hhi" ? "HHI axis: 0–10,000, starting at zero. Identified foreign partners only." : "Top-three share axis: 0–100%, starting at zero. Denominator: World imports."} Use left/right for years, up/down for products and Enter to select.`);
     if (state.partner != null && !D.columns[state.product].includes(state.partner)) {
       const s = slice(state.economy, state.year, state.product);
       if (!s || !s.map.has(state.partner)) state.partner = null;
@@ -577,6 +683,11 @@
     renderHeatmap();
     renderNetwork();
     renderTrend();
+    if (window.renderRanks) window.renderRanks(state, D, reporter => {
+      state.economy = reporter;
+      state.partner = null;
+      render();
+    });
   }
 
   let resizeTimer;
