@@ -59,7 +59,10 @@
   <section class="panel wide">
     <h2>Who supplies each importer?</h2>
     <p class="hint" id="matrix-order"></p>
-    <label class="toggle"><input type="checkbox" id="cell-values"> All cell values</label>
+    <div class="trend-controls"><label for="column-order">Partner order</label>
+      <select id="column-order"><option value="clustered">Similar share patterns</option><option value="columns">Largest trade value</option></select>
+      <label class="toggle"><input type="checkbox" id="cell-values"> All cell values</label>
+    </div>
     <div class="chart-scroll" tabindex="0" aria-label="Partner matrix and concentration measures">
       <div id="heatmap"></div>
       <div id="heatmap-legend"></div>
@@ -95,7 +98,7 @@
     <li>The top-three share excludes an economy's imports from itself (re-imports, shown hatched) and unspecified partner areas, but keeps them in the denominator.</li>
     <li>HHI = &Sigma; (100 &times; partner value / identified foreign total)&sup2;, across every identified foreign partner, not just the displayed partners. Re-imports and unspecified areas are excluded and the remaining shares are renormalized to 100%. HHI ranges up to 10,000 for a single partner. Higher values indicate greater concentration. No merger-policy thresholds are applied to trade exposure.</li>
     <li>HHI and top-three share have different denominators: HHI uses identified foreign imports, while top-three share uses World imports. The selected economy summary and tooltips report the share of World imports covered by HHI. Low coverage makes comparisons less complete.</li>
-    <li>Rows default to descending HHI for the selected year and product. Partner columns are ranked left to right by their combined nominal import value across the 12 reporters and all ten years, separately for each chip category. Their order stays fixed across years. &ldquo;All other&rdquo; covers partners outside the 12 columns and is never treated as a single partner in HHI.</li>
+    <li>Rows start with the highest HHI. For each chip category, the matrix shows the 12 named partners with the largest total reported value across 2015–2024. Average linkage clustering groups partners with similar shares. Distance is the root mean square difference in shares over common importer and year observations, excluding own imports and missing records. The alternative order ranks partners by total value. Both orders stay fixed across years. “All other” combines the remaining partners for display only.</li>
     <li>Missing data is never treated as zero. The retrieved data has 238 of 240 expected economy-year-product slices. Both Viet Nam products are unavailable for 2024. A white cell indicates no returned bilateral record, not a verified zero. Hatching distinguishes unavailable years from own re-imports.</li>
     <li>Values are nominal US dollars. Import concentration alone does not measure supply risk or dependence relative to domestic production.</li>
   </ul>

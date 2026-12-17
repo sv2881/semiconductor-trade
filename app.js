@@ -59,8 +59,15 @@
   d3.select("#year").on("input", function () { stopPlay(); state.year = +this.value; render(); });
   d3.select("#context").on("change", render);
   d3.select("#cell-values").on("change", render);
+  d3.select("#column-order").on("change", render);
   d3.select("#trend-metric").on("change", function () { state.trendMetric = this.value; render(); });
-  d3.select("#reset").on("click", () => { stopPlay(); Object.assign(state, DEFAULTS); d3.select("#context").property("checked", false); d3.select("#cell-values").property("checked", false); render(); });
+  d3.select("#reset").on("click", () => {
+    stopPlay();
+    Object.assign(state, DEFAULTS);
+    d3.select("#column-order").property("value", "clustered");
+    d3.selectAll("#context, #cell-values").property("checked", false);
+    render();
+  });
 
   let timer = null;
   function stopPlay() { if (timer) { clearInterval(timer); timer = null; d3.select("#play").html("&#9654;").attr("aria-label", "Play years"); } }
@@ -106,7 +113,7 @@
   function renderHeatmap() {
     const container = d3.select("#heatmap");
     const width = Math.max(1220, container.node().clientWidth);
-    const cols = D.columns[state.product];
+    const cols = D[document.querySelector("#column-order").value][state.product];
     const columns = [...cols.map((pid) => ({ pid, label: P[pid].short })), { pid: "other", label: "All other" }];
     const scales = productScales(state.product);
     const color = scales[state.measure];
@@ -123,7 +130,7 @@
     }[state.sort];
     rows.sort(sorter);
 
-    const m = { top: 96, left: 118, right: 8 };
+    const m = { top: 78, left: 118, right: 8 };
     const barW = 125, barGap = 18, rowH = 32;
     const gridW = width - m.left - m.right - 3 * barW - 3 * barGap;
     const otherGap = 8;
@@ -187,16 +194,16 @@
       if (d.kind === "missing") return "url(#hatch-missing)";
       if (d.kind === "self") return "url(#hatch-self)";
       if (d.kind === "none") return "#ffffff";
-      if (d.kind === "other") return d3.interpolateGreys(0.08 + 0.5 * Math.min(1, d.share / 60));
+      if (d.kind === "other") return "#e5e9ed";
       return color(metric(d));
     };
     const label = (d) => {
-      if (!d3.select("#cell-values").property("checked") && d.row.reporter !== state.economy) return "";
+      if (d.kind !== "other" && !d3.select("#cell-values").property("checked") && d.row.reporter !== state.economy) return "";
       if (d.kind === "missing") return "";
       if (d.kind === "none") return "–";
       if (d.kind === "self") return "";
-      if (state.measure === "share") return d.share >= 0.95 ? d.share.toFixed(0) : d.share >= 0.05 ? "<1" : "";
-      return d.value >= 9.5e8 ? (d.value / 1e9).toFixed(0) : d.value >= 5e7 ? (d.value / 1e9).toFixed(1) : "";
+      if (state.measure === "share") return fmtPct(d.share);
+      return d.value > 0 && d.value < 5e7 ? "<0.1" : (d.value / 1e9).toFixed(1);
     };
     const textFill = (d) => {
       if (d.kind === "flow") { const c = d3.hsl(fill(d)); return c.l < 0.55 ? "#fff" : "#1f2933"; }
@@ -207,7 +214,7 @@
     g.selectAll("rect.cell").data(cells, key).join("rect")
       .attr("class", "cell")
       .attr("tabindex", 0).attr("role", "button")
-      .attr("aria-label", (d) => `${shortName(d.row.reporter)}, ${d.col.label}: ${d.share == null ? "unavailable" : fmtPct(d.share)}. Select economy.`)
+      .attr("aria-label", (d) => `${shortName(d.row.reporter)}, ${d.col.label}: ${d.share == null ? "unavailable" : fmtPct(d.share) + ", " + fmtUsd(d.value)}. Select economy.`)
       .on("focus", function (event, d) { const b = this.getBoundingClientRect(); showTip({clientX:b.x,clientY:b.y}, cellTip(d)); })
       .on("blur", hideTip)
       .on("keydown", (event, d) => { if (["Enter", " "].includes(event.key)) { event.preventDefault(); state.economy = d.row.reporter; state.partner = d.col.pid === "other" ? null : d.col.pid; render(); } })
@@ -226,7 +233,7 @@
     g.selectAll("text.cell-text").data(cells, key).join("text")
       .attr("class", "cell-text").attr("text-anchor", "middle").attr("dy", "0.35em")
       .attr("x", (d) => xCol(d.i) + cellW / 2)
-      .text(label).attr("fill", textFill)
+      .text(label).style("fill", (d) => d.kind === "flow" ? textFill(d) : "#354455")
       .transition().duration(500)
       .attr("y", (d) => y(d.row.reporter) + y.bandwidth() / 2);
 
@@ -313,7 +320,7 @@
       ? d3.scaleLinear(domain, [0, w])
       : d3.scaleSqrt([0, domain[1] / 1e9], [0, w]);
     lg.selectAll("g.axis").data([0]).join("g").attr("class", "axis").attr("transform", "translate(0,24)")
-      .call(d3.axisBottom(axisScale).ticks(5).tickSize(3).tickFormat(state.measure === "share" ? (v) => (v === domain[1] ? `${v}+` : v) : d3.format(".0f")))
+      .call(d3.axisBottom(axisScale).ticks(5).tickSize(3).tickFormat(d3.format(".0f")))
       .call((a) => a.select(".domain").remove());
     const keys = [
       { fill: "#ffffff", label: "no returned flow" },
@@ -363,7 +370,7 @@
     const sx = m.left;
     const step = (height - m.top - m.bottom) / Math.max(nodes.length, 1);
     nodes.forEach((d, i) => { d.x = sx; d.y = m.top + step * (i + 0.5); });
-    const widthScale = d3.scaleLinear([0, 70], [1.5, 26]).clamp(true);
+    const widthScale = d3.scaleLinear([0, 100], [1.5, 36.5]);
     const arrowGap = 5;
     nodes.forEach((d) => { d.w = widthScale(d.share); });
     const stack = d3.sum(nodes, (d) => d.w + 8) - 8;
@@ -555,7 +562,8 @@
     d3.select("#sort").property("value", state.sort);
     d3.select("#trend-metric").property("value", state.trendMetric);
     const orderNames = {hhi: "HHI, highest first", top3: "top-three share, highest first", total: "total imports, highest first", name: "name, A to Z"};
-    d3.select("#matrix-order").text(`Rows: ${orderNames[state.sort]}. Columns: largest combined partner value first, across 2015–2024; fixed across years. Missing rows appear last for numeric sorts.`);
+    const colOrder = document.querySelector("#column-order").value === "clustered" ? "clustered by similar import shares" : "largest total value first";
+    d3.select("#matrix-order").text(`Rows follow ${orderNames[state.sort]}. Partners are ${colOrder} across 2015–2024. The grey column combines remaining partners. ${state.measure === "value" ? "Values in US$ billions." : "Shares use World imports."}`);
     const selected = slice(state.economy, state.year, state.product);
     d3.select("#selection-summary").text(available(selected)
       ? `${shortName(state.economy)}, ${state.year}: ${fmtBillions(selected.total)} · Top-three share ${fmtPct(selected.top3)} · HHI ${fmtHhi(selected.hhi)} · HHI covers ${fmtPct(selected.foreignCoverage)} of World imports (${selected.foreignCount} foreign partners).`
